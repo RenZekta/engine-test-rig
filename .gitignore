@@ -1,0 +1,5 @@
+runs/
+config.sh
+launch.out
+__pycache__/
+*.pyc

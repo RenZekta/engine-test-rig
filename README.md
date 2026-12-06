@@ -1,0 +1,87 @@
+# engine-test-rig
+
+Measure a GPU inference engine **alone on a card that a serving engine owns** - and put that
+serving engine back no matter what happens. Built for benchmarking Ares on a GPU that also
+serves the benchmarking agent itself, but the core knows nothing about any engine:
+
+```
+rig.sh                 core: status machine, run dir, watchdog loop, restore-on-every-exit
+serve/strata.sh        serving engine: XLM Studio's Strata template (stop/verify/watchdog/restore)
+serve/none.sh          no serving engine
+measure/ares-repro.sh  engine under test: Ares, prometheion/ares#182 repro (short->39k->short)
+measure/none.sh        smoke test
+measure/template.sh    copy me for a new engine under test
+AGENT-BENCHMARK-GUIDE.md  the doctrine this rig automates
+```
+
+## Why this shape
+
+When the agent driving the measurement *rides* on the serving engine (the endpoint answering the
+agent is the template being stopped), any turn that survives the swap dies mid-tool-call and takes
+its children with it. So: **the agent does not ride the swap - the rig rides it, detached; the
+agent ends its turn and a scheduled task wakes it when the machine is restored.** All of this
+lives here so the doctrine is code, not folklore. The long version of every rule is
+`AGENT-BENCHMARK-GUIDE.md`.
+
+## Quickstart
+
+```bash
+cp config.example.sh config.sh          # your paths/ports/gates - gitignored
+./rig.sh run --serve strata --measure ares-repro          # foreground (only if nothing rides you)
+./rig.sh launch --serve strata --measure ares-repro --tag repro1   # detached, 15-second fuse
+./rig.sh status      # every run's STATUS file, newest first
+./rig.sh tail        # newest run's log
+./rig.sh clean       # keep the 5 newest run dirs (default), rm the rest
+```
+
+The Ares repro's long prompt is a config choice: `LONG_PROMPT` points at a text file of
+~17k-39k tokens you keep, or `LONG_PROMPT_GEN=25000` has `tools/gen-prompt.py` synthesize
+a seeded, reproducible prompt into the run dir (synthetic text measures the decode
+machinery just as well; language quality is not what is under test).
+
+**Everything a run writes goes into `runs/<stamp>-<tag>/`**: `STATUS`, `orchestrator.log`, and
+whichever artifacts the measure plugin drops into `$RUN_DIR`. Cleanup is `rm -rf` of one dir;
+the repo itself never gets shit on.
+
+STATUS states: `RUNNING -> MEASURING -> DONE`, or `FAILED_PREPARE / FAILED_SERVE_STOP /
+FAILED_GPU_NOT_FREE / FAILED_MEASURE(rc=N) / FAILED_SERVE_RESTORE`. Anything but
+`FAILED_SERVE_RESTORE` means the trap still restored your engine; check `status`/`tail` and
+start the template by hand if it says otherwise.
+
+## The agent protocol (when your brain runs on the serving engine)
+
+1. `./rig.sh launch ...` - it arms a 15-second fuse and returns.
+2. **End your turn immediately.** Create exactly one one-shot scheduled pickup ~ measured
+   duration + 5 min, with a self-contained prompt: which run dir, what DONE/FAILED mean,
+   verify the engine is up, report.
+3. On pickup: read `STATUS` + `tail`; on `DONE`, collect the run dir; if the fuse left the
+   engine down (`FAILED_SERVE_RESTORE`), bring it up yourself and say so loudly.
+   **Never end a turn with the serving engine down.**
+
+## Contracts
+
+**serve plugin** (sourced by core; implement all four):
+`serve_stop` (request stop via the engine's control API; record baseline PIDs),
+`serve_verify_down` (bounded waits until VRAM/RAM gates pass - "stop success" != memory returned),
+`serve_watchdog_once` (called every `WATCHDOG_INTERVAL_S`; must distinguish a real revive from
+a teardown remnant - compare against the baseline PIDs and re-check 3 s later),
+`serve_restore` (idempotent start-with-retries; treat "already running" as success; verify port),
+and optionally `serve_check_config` (run before the engine is touched; fail fast on a bad config).
+
+**measure plugin**: `measure_run` (required) plus optional `measure_check_config` (validated
+before the engine is stopped), `measure_prepare` (CPU-only work done *before* the engine goes
+down - builds, fetches) and `measure_done` (summaries). Write only into `$RUN_DIR`. Core
+gives you `say`, `mark`, `vram_free_mib`, `mem_avail_gib`.
+
+## The rules, one line each
+
+- No `set -e` / ERR traps - a `grep -q` miss must not trigger catastrophe handling.
+- Kill only processes you started, by PID; `pkill -f` patterns match your own helpers and
+  the wrong processes.
+- "Stop succeeded" then immediately `pgrep`-ing for absence is a race: the /proc view of a
+  process un-mapping 40 GiB is racy in both directions; the watchdog in `serve/strata.sh`
+  shows the check that survives it.
+- Proxy env: unset up front - outbound wants the direct route, localhost wants no proxy, and
+  curl obeys `all_proxy` even for 127.0.0.1.
+- Measure on your own port, never the serving engine's.
+- Restore on every exit path (`trap`), including build-phase failures (idempotent start handles it).
