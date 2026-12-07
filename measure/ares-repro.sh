@@ -6,7 +6,8 @@
 # measure_check_config); the long prompt comes from LONG_PROMPT (a file) or LONG_PROMPT_GEN
 # (tokens; a seeded synthetic prompt is generated into the run dir). ARES_PORT, ARES_FLAGS,
 # SHORT_MAX_TOKENS, LONG_MAX_TOKENS, REQUEST_TIMEOUT_S have generic defaults.
-# Artifacts (all in $RUN_DIR): repro-server.log, mem.csv, resp/*.json, repro-summary.txt
+# Artifacts (all in $RUN_DIR): repro-server.log, mem.csv, resp/<tag>/{request,body}.json,
+# repro-summary.txt
 
 : "${ARES_BIN:=}"
 : "${ARES_MODEL:=}"
@@ -63,12 +64,16 @@ ares_run(){ # ares_run <logfile> [extra flags...]   sets SRV
 }
 
 req(){ local tag="$1" body="$2" t0 t1 code
+  mkdir -p "$RUN_DIR/resp/$tag"
+  # The body goes to the server from a file: a single argv entry is capped at 128 KiB, and a
+  # long-prompt request body is routinely bigger than that.
+  printf '%s' "$body" > "$RUN_DIR/resp/$tag/request.json"
   t0=$(date +%s.%N)
-  code=$(curl -s --noproxy '*' -m "$REQUEST_TIMEOUT_S" -o "$RUN_DIR/resp/$tag.json" -w '%{http_code}' \
-    "http://127.0.0.1:$ARES_PORT/v1/chat/completions" -H 'Content-Type: application/json' -d "$body")
+  code=$(curl -s --noproxy '*' -m "$REQUEST_TIMEOUT_S" -o "$RUN_DIR/resp/$tag/body.json" -w '%{http_code}' \
+    "http://127.0.0.1:$ARES_PORT/v1/chat/completions" -H 'Content-Type: application/json' --data-binary "@$RUN_DIR/resp/$tag/request.json")
   t1=$(date +%s.%N)
   say "ares: REQ $tag http=$code wall=$(awk -v a=$t0 -v b=$t1 'BEGIN{printf "%.1fs",b-a}') \
-$(python3 -c "import json;d=json.load(open('$RUN_DIR/resp/$tag.json'));u=d.get('usage',{});print('gen',u.get('completion_tokens'),'prompt',u.get('prompt_tokens'))" 2>/dev/null || echo no-json)"
+$(python3 -c "import json;d=json.load(open('$RUN_DIR/resp/$tag/body.json'));u=d.get('usage',{});print('gen',u.get('completion_tokens'),'prompt',u.get('prompt_tokens'))" 2>/dev/null || echo no-json)"
 }
 
 short_body(){ printf '{"model":"%s","messages":[{"role":"user","content":"%s"}],"max_tokens":%s%s,"stream":false}' \
