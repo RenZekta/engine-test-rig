@@ -51,9 +51,12 @@ start the template by hand if it says otherwise.
 ## The agent protocol (when your brain runs on the serving engine)
 
 1. `./rig.sh launch ...` - it arms a 15-second fuse and returns.
-2. **End your turn immediately.** Create exactly one one-shot scheduled pickup ~ measured
-   duration + 5 min, with a self-contained prompt: which run dir, what DONE/FAILED mean,
-   verify the engine is up, report.
+2. **End your turn immediately.** Arm a polling pickup: a scheduled task on `FREQ=MINUTELY`
+   (COUNT-capped to the worst case) delivered to this session. While the serving engine is
+   down these occurrences queue instead of firing, and the first one after the restore wakes
+   you, so no estimate is needed. Its prompt must be self-contained: which run dir, what
+   DONE/FAILED mean, verify the engine is up and report; if still measuring, say one line
+   and sleep; on completion, collect the run dir and delete the poller task.
 3. On pickup: read `STATUS` + `tail`; on `DONE`, collect the run dir; if the fuse left the
    engine down (`FAILED_SERVE_RESTORE`), bring it up yourself and say so loudly.
    **Never end a turn with the serving engine down.**

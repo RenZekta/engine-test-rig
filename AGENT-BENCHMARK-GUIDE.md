@@ -35,9 +35,15 @@ restored.**
 2. **The worker must be detached from your process tree** (`setsid nohup`, plus a fuse delay
    so the agent finishes its turn before the swap starts killing it). `rig.sh launch` does
    exactly this.
-3. **End your turn immediately after launching.** Then create exactly one one-shot pickup,
-   timed at the measured duration plus a margin (a big model reload alone takes about a
-   minute).
+3. **End your turn immediately after launching.** Arm a polling pickup rather than a
+   one-shot timed at an estimate: an every-minute scheduled task (FREQ=MINUTELY, COUNT
+   capped at the worst-case run) delivered to this session. While the serving engine is
+   down the agent cannot answer, those occurrences are not delivered, and only the latest
+   one after the engine returns actually fires - so the run's length costs no turns, and
+   the wake lands within a minute of the restore no matter what the estimate said. The
+   pickup prompt must be self-contained and end with: if the run is still measuring, emit
+   one line and go back to sleep; if it finished, collect the results, verify the engine
+   is up, and delete the poller task by id.
 4. **The script must be able to fail safely.** Non-negotiables: restore on every exit path
    (EXIT trap); no `set -e` and no ERR traps (an ordinary `grep -q` miss fires them);
    explicit `if ! cmd` guards; a STATUS file per phase; kill your own leftovers *before* the
@@ -114,8 +120,9 @@ Every one of these is a real failure mode the doctrine exists because of.
 setsid nohup bash -c 'sleep 15; exec <rig> run ...' > launch.out 2>&1 < /dev/null & disown
 ```
 
-Then: schedule exactly one pickup, and **end the turn**. Tell the machine's owner how long
-their engine will be down before starting.
+Then: arm the polling pickup (rule 3), and **end the turn**. Tell the machine's owner how
+long their engine will be down before starting; a warm-cache load is tens of seconds, a
+cold one about a minute, and the poller - not the estimate - decides when you come back.
 
 ## 7. Known-good run shape
 
