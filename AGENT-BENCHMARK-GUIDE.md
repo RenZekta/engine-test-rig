@@ -65,7 +65,7 @@ restored.**
 
 Server under test on its own port, with the production flags, plus per-step profiling where
 the engine has it. The request protocol (in reduced form implemented by
-`measure/ares-repro.sh`):
+`measure/ares-host-after-long.sh`):
 
 1. a fresh short request - the healthy baseline;
 2. one stress sequence - a very long prompt (17k+ tokens);

@@ -8,7 +8,11 @@ serves the benchmarking agent itself, but the core knows nothing about any engin
 rig.sh                 core: status machine, run dir, watchdog loop, restore-on-every-exit
 serve/strata.sh        serving engine: XLM Studio's Strata template (stop/verify/watchdog/restore)
 serve/none.sh          no serving engine
-measure/ares-repro.sh  engine under test: Ares, prometheion/ares#182 repro (short->39k->short)
+measure/ares-common.sh       shared helper library (not a plugin)
+measure/ares-hip.sh          Ares hip-testing.md steps 1-3 battery on a ROCm card
+measure/ares-hip45.sh        Ares HIP-vs-Vulkan server pairs (hip-testing.md steps 4-5)
+measure/ares-hip5.sh         Ares fixed-tree batteries + doubled speed pairs
+measure/ares-host-after-long.sh  Ares long-context slowdown re-test, candidate vs baseline
 measure/none.sh        smoke test
 measure/template.sh    copy me for a new engine under test
 AGENT-BENCHMARK-GUIDE.md  the doctrine this rig automates
@@ -27,8 +31,8 @@ lives here so the doctrine is code, not folklore. The long version of every rule
 
 ```bash
 cp config.example.sh config.sh          # your paths/ports/gates - gitignored
-./rig.sh run --serve strata --measure ares-repro          # foreground (only if nothing rides you)
-./rig.sh launch --serve strata --measure ares-repro --tag repro1   # detached, 15-second fuse
+./rig.sh run --serve strata --measure ares-hip            # foreground (only if nothing rides you)
+./rig.sh launch --serve strata --measure ares-hip5 --tag hip5      # detached, 15-second fuse
 ./rig.sh status      # every run's STATUS file, newest first
 ./rig.sh tail        # newest run's log
 ./rig.sh clean       # keep the 5 newest run dirs (default), rm the rest

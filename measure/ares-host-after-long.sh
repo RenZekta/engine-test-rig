@@ -3,12 +3,13 @@
 # ->short repro twice: once with the model's drafters, once with --drafters none. Optional
 # final rounds replay a shorter long prompt against both the candidate binary and a saved
 # binary of the baseline, so the per-step cost at depth can be split between the bug and
-# ordinary attention. Protocol shape (S1->L1->S2, sampler, request bodies) follows
-# measure/ares-repro.sh.
+# ordinary attention. The protocol shape is the rig's standard benchmark sequence (S1->L1->S2,
+# mem sampler, file-based request bodies; see AGENT-BENCHMARK-GUIDE.md section 3).
 #
 # Tunables (config.sh): ARES_REPO (work tree holding the branch) is required; ARES_BIN,
-# ARES_MODEL, ARES_MODEL_ID, ARES_PORT, ARES_FLAGS as in ares-repro.sh. QWEN35_0_8B is the
-# small engine-model file the engine test needs. ARES_MAIN_BIN (a saved baseline binary) is
+# ARES_MODEL, ARES_MODEL_ID, ARES_PORT, ARES_FLAGS are the ares server's generic knobs.
+# QWEN35_0_8B is the small engine-model file the engine test needs.
+# ARES_MAIN_BIN (a saved baseline binary) is
 # optional: without it the baseline rounds are skipped. LONG_PROMPT_GEN (tokens) seeds the
 # long prompt of the repro rounds, AGENT_PROMPT_GEN (tokens) the shorter prompt of the
 # baseline rounds; LONG_PROMPT/AGENT_PROMPT files win if they exist. TEST_TIMEOUT_S bounds
@@ -80,7 +81,7 @@ measure_prepare(){
   return 0
 }
 
-# ---- shared plumbing (same shape as ares-repro.sh) -------------------------------------
+# ---- server plumbing --------------------------------------------------------------------
 
 ares_run(){ # ares_run <binary> <logfile> [extra flags...]   sets SRV
   local bin="$1" logf="$2"; shift 2

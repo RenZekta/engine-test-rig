@@ -9,7 +9,7 @@ VRAM_GATE_MIB=13500
 MEM_GATE_GIB=45
 WATCHDOG_INTERVAL_S=10
 
-# --- engine under test (measure/ares-repro.sh) ---
+# --- engine under test (measure/ares-host-after-long.sh and friends) ---
 ARES_BIN="/path/to/ares/target/release/ares"
 ARES_MODEL="/path/to/a-27B.gguf"
 ARES_MODEL_ID="the-id-v1-models-answers-with"
