@@ -67,7 +67,9 @@ serve_verify_down(){
   for i in $(seq 1 40); do [ "$(vram_free_mib)" -ge "$VRAM_GATE_MIB" ] && { ok=1; break; }; sleep 3; done
   if [ "$ok" != 1 ]; then say "serve: VRAM never freed (free: $(vram_free_mib) MiB, gate: $VRAM_GATE_MIB)"; return 1; fi
   ok=0
-  for i in $(seq 1 30); do [ "$(mem_avail_gib)" -ge "$MEM_GATE_GIB" ] && { ok=1; break; }; sleep 4; done
+  # awk not [ -ge: a helper override printing "58.6" makes integer comparison error and fails
+  # a gate whose reading plainly passes.
+  for i in $(seq 1 30); do awk -v a="$(mem_avail_gib)" -v g="$MEM_GATE_GIB" 'BEGIN{exit !(a+0>=g+0)}' && { ok=1; break; }; sleep 4; done
   if [ "$ok" != 1 ]; then say "serve: RAM never freed (avail: $(mem_avail_gib) GiB, gate: $MEM_GATE_GIB)"; return 1; fi
   say "serve: down; vram free $(vram_free_mib) MiB; mem available $(mem_avail_gib) GiB; port $RESTORE_PORT free: $(port_free && echo yes || echo no)"
   return 0
