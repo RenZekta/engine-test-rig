@@ -99,7 +99,8 @@ ares_up(){
 ares_down(){ kill -TERM "$SRV" 2>/dev/null; wait "$SRV" 2>/dev/null; sleep 3; }
 
 # ask <body-tag> <messages-json-file> <timeout-s>: one chat turn, kept verbatim; logs the heads
-# of content and reasoning (thinking models spend the budget there) and the cache reuse.
+# of content and reasoning (thinking models spend the budget there) and the cache reuse. Returns
+# nonzero on any http other than 200 so a caller can stop a protocol on the first failed turn.
 ask(){
   local tag="$1" msgs="$2" tmo="$3"
   python3 -c "
@@ -119,14 +120,16 @@ import json
 m=json.load(open('$RUN_DIR/$tag.answer.json'))['choices'][0]['message']
 print('content:', repr(m['content'][:70]), '| reasoning:', repr(m.get('reasoning_content','')[:70]))" 2>/dev/null || echo no-json)"
   grep -oE '"cache_n"[: ]*[0-9]+' "$RUN_DIR/$tag.answer.json" | head -1 | sed "s/^/$tag /" >> "$HIP_SUMMARY"
+  [ "$code" = 200 ]
 }
 
 # turns <prefix> <long-timeout-s>: the three-request conversation - short question, 8k-token
-# text, follow-up - the same shape through every server so pairs are comparable.
+# text, follow-up - the same shape through every server so pairs are comparable. Returns
+# nonzero if any turn failed.
 turns(){
-  local p="$1" tmo="$2"
+  local p="$1" tmo="$2" rc=0
   printf '[{"role":"user","content":"Explain how a heat pump works."}]' > "$RUN_DIR/$p.t1.messages.json"
-  ask "$p.t1" "$RUN_DIR/$p.t1.messages.json" "$tmo"
+  ask "$p.t1" "$RUN_DIR/$p.t1.messages.json" "$tmo" || rc=1
   python3 -c "
 import json
 ans=json.load(open('$RUN_DIR/$p.t1.answer.json'))['choices'][0]['message']['content']
@@ -141,5 +144,6 @@ import json
 m=json.load(open('$RUN_DIR/$p.t2.messages.json')); ans=json.load(open('$RUN_DIR/$p.t2.answer.json'))['choices'][0]['message']['content']
 m.append({'role':'assistant','content':ans}); m.append({'role':'user','content':'Summarize your last answer in one sentence.'})
 json.dump(m, open('$RUN_DIR/$p.t3.messages.json','w'))"
-  ask "$p.t3" "$RUN_DIR/$p.t3.messages.json" "$tmo"
+  ask "$p.t3" "$RUN_DIR/$p.t3.messages.json" "$tmo" || rc=1
+  return $rc
 }
