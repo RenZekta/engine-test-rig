@@ -114,7 +114,7 @@ print(json.dumps({'model':'$MODEL_ID','messages':m,'max_tokens':$HIP_MAX_TOKENS,
     --data-binary "@$RUN_DIR/$tag.request.json")
   t1=$(date +%s)
   say "${HIP_ASK_TAG:-ares}: $tag http=$code wall=$((t1-t0))s \
-cache_n=$(grep -oE '\"cache_n\"[: ]*[0-9]+' "$RUN_DIR/$tag.answer.json" | head -1) \
+cache_n=$(grep -oE '"cache_n"[: ]*[0-9]+' "$RUN_DIR/$tag.answer.json" | head -1) \
 $(python3 -c "
 import json
 m=json.load(open('$RUN_DIR/$tag.answer.json'))['choices'][0]['message']
