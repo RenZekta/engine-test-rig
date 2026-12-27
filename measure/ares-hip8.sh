@@ -6,10 +6,12 @@
 # shows up under the profiler at all is itself an answer; the summary records if the
 # profiler wrote no kernel rows.
 #
-# Teardown detail the other plugins do not have: the traced process is the ares server, and
-# rocprofv3 sits between it and the PID we recorded. rocprofv3 finalizes the CSVs only when
-# its child ends, so the SIGINT goes to the child first and the wrapper is only reaped
-# afterwards - TERM-ing the wrapper first would wait forever and never free the card.
+# Teardown detail the other plugins do not have: rocprofv3 re-parents the process it traces,
+# so the ares server is not a discoverable child of the PID we recorded, and the profiler
+# writes its CSVs only in a finalization stage that a killed profiler never reaches. So the
+# app is found once by its recorded binary path, signalled first, and the profiler is left
+# alone until it finalizes and exits by itself - killing the wrapper early loses the whole
+# trace, which is exactly the result not to produce.
 # The profiler CSVs land under prof/ in $RUN_DIR, the layout the rollup expects.
 #
 # Tunables (config.sh): QWEN4_35B (model file), HIP8_RAM (expert store budget, default 20G).
@@ -52,7 +54,7 @@ measure_run(){
   # The maintainer's command line, with the profiler as the thing ares_up starts.
   cat > "$RUN_DIR/hip8-wrap.sh" <<EOF
 #!/bin/sh
-exec rocprofv3 --kernel-trace --output-format csv -d prof -o 35b-trace -- "$HIP_BIN" "\$@"
+exec rocprofv3 -V --kernel-trace --output-format csv -d prof -- "$HIP_BIN" "\$@"
 EOF
   chmod +x "$RUN_DIR/hip8-wrap.sh"
   if ! ares_up 3600 "$RUN_DIR/35b-trace.log" --log-file "$RUN_DIR/35b-trace.server.log" \
@@ -60,6 +62,11 @@ EOF
     say "ares-hip8: the traced server did not come up"
     return 1
   fi
+  # The traced ares is the only one on the machine and was started by this run; its PID is
+  # recorded here so hip8_stop kills by number, not by pattern. The profiler's own command
+  # line names the same binary (it sits after --), so the recorded wrapper PID is excluded.
+  APP=$(pgrep -f -- "$HIP_BIN" | grep -vx "$SRV" | head -1)
+  say "ares-hip8: traced ares pid ${APP:-none}"
   if ! turns 35b-trace 3600; then
     hip8_stop
     say "ares-hip8: a turn failed; the profiler still gets torn down"
@@ -110,29 +117,19 @@ PY
   return 0
 }
 
-# hip8_stop: the traced descendants first (ares exits on its own signal and the profiler
-# then finalizes the CSVs), the wrapper only after they are gone. PIDs recorded this run,
-# walked off the wrapper's PID; nothing else dies.
+# hip8_stop: the recorded app PID first, then patience - the profiler finalizes and exits
+# by itself once the app is gone, and only an unresponsive profiler gets a signal. PIDs
+# recorded this run; nothing else dies.
 hip8_stop(){
-  local tree="$SRV" c i p
-  for i in $(seq 1 5); do
-    c=$(pgrep -P "$(printf '%s' "$tree" | tr ' ' ',')" 2>/dev/null | tr '\n' ' ')
-    c=${c# }
-    [ -z "$c" ] && break
-    tree="$tree $c"
-  done
-  for p in $(printf '%s\n' $tree | tac); do
-    [ "$p" = "$SRV" ] && continue
-    kill -INT "$p" 2>/dev/null
-  done
-  for i in $(seq 1 24); do
-    pgrep -P "$SRV" >/dev/null 2>&1 || break
-    sleep 5
-  done
-  for p in $(printf '%s\n' $tree | tac); do
-    [ "$p" = "$SRV" ] && continue
-    kill -TERM "$p" 2>/dev/null
-  done
-  sleep 3
-  ares_down
+  # ares exits on TERM itself; the profiler notices its app is gone and finalizes the CSVs.
+  if [ -n "${APP:-}" ]; then
+    kill -TERM "$APP" 2>/dev/null
+    local i
+    for i in $(seq 1 24); do kill -0 "$APP" 2>/dev/null || break; sleep 5; done
+    kill -0 "$APP" 2>/dev/null && { kill -9 "$APP" 2>/dev/null; sleep 3; }
+  fi
+  # Give the profiler its finalization window: it exits by itself once the app is gone and
+  # the CSVs are flushed; only an unresponsive profiler gets a signal.
+  for i in $(seq 1 24); do kill -0 "$SRV" 2>/dev/null || break; sleep 5; done
+  kill -TERM "$SRV" 2>/dev/null; wait "$SRV" 2>/dev/null; sleep 3
 }
