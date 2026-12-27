@@ -3,7 +3,7 @@
 
 # --- serving engine (serve/strata.sh) ---
 STRATA_TEMPLATE="Name Of The Template That Serves You"
-XLM_CMD="node /path/to/xlm-studio-control.cjs"
+XLM_CMD="node $HOME/.xlm-studio/xlm-studio-control.cjs"
 RESTORE_PORT=1234
 VRAM_GATE_MIB=13500
 MEM_GATE_GIB=45

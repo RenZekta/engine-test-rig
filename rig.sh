@@ -67,6 +67,10 @@ if [ "$LAUNCH" = 1 ]; then
   # endpoint is that engine must have ended its turn by then - a turn does not survive its
   # own brain going down.
   cd "$RIG_DIR"
+  # Held while this turn is still running, so nothing else can take the card before the swap.
+  if [ -f config.sh ]; then
+    ( LOG="$RIG_DIR/hold.out"; . ./config.sh; . "./serve/$SERVE.sh"; if declare -F serve_hold >/dev/null; then serve_hold; fi )
+  fi
   ARGS=$(printf '%q ' run --serve "$SERVE" --measure "$MEASURE" --tag "$TAG")
   setsid nohup bash -c "sleep 15; exec '$RIG_DIR/rig.sh' $ARGS" > "$RIG_DIR/launch.out" 2>&1 < /dev/null & disown
   echo "armed: rig will swap in 15 s, detached. End your turn now and schedule a pickup"
@@ -111,6 +115,7 @@ fi
 . "$RIG_DIR/measure/$MEASURE.sh"
 
 STOPPED=0
+HELD=0
 WATCH=""
 PENDING_FAIL=""
 restore_only(){
@@ -120,6 +125,8 @@ restore_only(){
     say "restoring the serving engine"
     if serve_restore; then mark "${PENDING_FAIL:-DONE}"; else mark FAILED_SERVE_RESTORE; fi
   fi
+  # After the restore, so the serving engine is first in line again.
+  if [ "$HELD" = 1 ]; then HELD=0; run_hook serve_release; fi
 }
 trap 'restore_only' EXIT
 trap 'exit 9' HUP INT TERM
@@ -131,6 +138,9 @@ mark RUNNING
 # serving engine is stopped - a typo in config.sh must not cost anyone their GPU.
 run_hook serve_check_config  || { mark FAILED_CONFIG; exit 1; }
 run_hook measure_check_config || { mark FAILED_CONFIG; exit 1; }
+
+HELD=1
+run_hook serve_hold
 
 # optional prep hook - builds, fetches: anything CPU-only the measure plugin wants done while
 # the serving engine is still up and answering. A failure here exits before the engine is touched.

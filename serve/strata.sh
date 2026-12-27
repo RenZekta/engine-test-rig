@@ -8,10 +8,13 @@
 #   XLM_CMD                the xlm-studio skill CLI command (required)
 #   SERVE_PID_PAT         cmdline pattern of the engine process(es) to watch
 #   SERVE_SUPERVISOR_PAT  cmdline pattern of its python supervisor (if any)
-#   RESTORE_PORT          the port the engine must listen on once restored
+#   RESTORE_PORT          the port the engine is served on once restored (XLM Studio's reverse
+#                         proxy keeps it listening while the engine is down)
+#   WAIT_MINUTES          longest the XLM model queue stays paused if the rig never releases it
 #   VRAM_GATE_MIB, MEM_GATE_GIB   what "actually down" means
 #   STOP_VERIFY_TRIES, RESTORE_TRIES
-# Contract implemented: serve_stop, serve_verify_down, serve_watchdog_once, serve_restore.
+# Contract implemented: serve_stop, serve_verify_down, serve_watchdog_once, serve_restore,
+# serve_hold, serve_release.
 
 : "${STRATA_TEMPLATE:=}"
 : "${XLM_CMD:=}"
@@ -22,6 +25,7 @@
 : "${MEM_GATE_GIB:=45}"
 : "${STOP_VERIFY_TRIES:=20}"
 : "${RESTORE_TRIES:=5}"
+: "${WAIT_MINUTES:=180}"
 
 xlm(){ # xlm <tool> <json-args>   (output lands in the run log)
   $XLM_CMD "$1" "$2" >> "$LOG" 2>&1
@@ -38,6 +42,13 @@ serve_check_config(){
   fi
   return $bad
 }
+
+# Stops requests from loading models (the pickup task's included) until serve_release.
+serve_hold(){
+  xlm wait "{\"action\":\"start\",\"template\":\"$STRATA_TEMPLATE\",\"soleRun\":true,\"minutes\":$WAIT_MINUTES}" || true
+}
+
+serve_release(){ xlm wait '{"action":"release"}' || true; }
 
 serve_stop(){
   SERVE_BASELINE_PIDS=$(engine_pids | tr '\n' ' ')
@@ -105,7 +116,6 @@ serve_restore(){
   local j i ok OUT
   ok=0
   for j in $(seq 1 "$RESTORE_TRIES"); do
-    if ! port_free; then say "serve: restore try $j: port $RESTORE_PORT still held, waiting"; sleep 15; continue; fi
     OUT=$(xlm_out template-action "{\"template\":\"$STRATA_TEMPLATE\",\"action\":\"start\"}")
     echo "$OUT" >> "$LOG"
     if printf '%s' "$OUT" | grep -q '"ready":true'; then ok=1; break; fi
