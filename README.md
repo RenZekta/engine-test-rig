@@ -73,16 +73,17 @@ than holding them:
    engine down (`FAILED_SERVE_RESTORE`), bring it up yourself and say so loudly.
    **Never end a turn with the serving engine down.**
 
-**The job wakeup - only when the serving engine sits behind a reverse proxy that queues
-requests while it is down** (see `serve_hold`/`serve_release` in `serve/strata.sh`). The
-invariant that holds it up: the proxy never fails a request while the engine loads - it
-waits, so the wakeup message survives any load duration. A `rig.sh run` finishes only after
-the trap has restored the engine and released the queue, so a harness background job of
-`rig.sh run` exits after the machine is already back: its completion notification is
-answered by the revived engine and wakes the session with nothing scheduled. Where a down
-engine *fails* requests outright, this path is not safe: the harness retries a delivery for
-a bounded time, and a load longer than that window loses the wakeup - the self-renewing
-poller is what no bounded retry can match.
+**The job wakeup - only when the serving engine sits behind a reverse proxy that keeps
+answering the port while the engine is down** (see `serve_hold`/`serve_release` in
+`serve/strata.sh`). Its solid core: a `rig.sh run` finishes only after the trap has
+restored the engine and released the queue, so a harness background job exits with the
+machine already back - the completion notification lands on an already-served endpoint
+and nothing waits through the load. Requests issued *during* the blackout (user mail, an
+in-flight turn) do lean on patience: the proxy holds them instead of failing them, while
+the client's own idle clock (DeepSeek Harness: five minutes without a byte, then five
+retries - about half an hour of load per delivery, and provider retry settings can lift
+the cap) gives up on a long enough load. Minutes-long loads fit well inside that budget;
+a wakeup past it dies unrenewed - the self-renewing poller is what no patience needs.
 
 1. Arm a one-shot safety pickup (fires after the worst-case run length; self-contained:
    read STATUS, report, delete itself). Insurance, not the wakeup.
