@@ -54,19 +54,28 @@ measure_run(){
   # The maintainer's command line, with the profiler as the thing ares_up starts.
   cat > "$RUN_DIR/hip8-wrap.sh" <<EOF
 #!/bin/sh
-exec rocprofv3 -V --kernel-trace --output-format csv -d prof -- "$HIP_BIN" "\$@"
+exec rocprofv3 --kernel-trace --output-format csv -d prof -- "$HIP_BIN" "\$@"
 EOF
   chmod +x "$RUN_DIR/hip8-wrap.sh"
+  # The redirect is the point of this whole plugin: ares_up launches whatever HIP_BIN
+  # names, so HIP_BIN itself becomes the wrapper and the binary path moves into it.
+  local ares_bin="$HIP_BIN"
+  HIP_BIN="$RUN_DIR/hip8-wrap.sh"
   if ! ares_up 3600 "$RUN_DIR/35b-trace.log" --log-file "$RUN_DIR/35b-trace.server.log" \
        --model "$QWEN4_35B" --devices ROCm0 --drafters mtp --context 32768 --ram "$HIP8_RAM"; then
+    HIP_BIN="$ares_bin"
     say "ares-hip8: the traced server did not come up"
     return 1
   fi
-  # The traced ares is the only one on the machine and was started by this run; its PID is
-  # recorded here so hip8_stop kills by number, not by pattern. The profiler's own command
-  # line names the same binary (it sits after --), so the recorded wrapper PID is excluded.
-  APP=$(pgrep -f -- "$HIP_BIN" | grep -vx "$SRV" | head -1)
+  HIP_BIN="$ares_bin"
+  # The traced ares was started by this run; its PID is recorded here so hip8_stop kills by
+  # number, not by pattern. The profiler's own command line names the same binary (it sits
+  # after --), so the recorded wrapper PID is excluded. The table of the two recorded PIDs
+  # is kept in the summary, because whether the profiler really is in the chain is exactly
+  # the question this run answers.
+  APP=$(pgrep -f -- "$ares_bin" | grep -vx "$SRV" | head -1)
   say "ares-hip8: traced ares pid ${APP:-none}"
+  { ps -o pid,ppid,etime,args -p "${APP:-1}" "$SRV" 2>/dev/null; pgrep -af 'rocprofv3' | head -3; } >> "$HIP_SUMMARY"
   if ! turns 35b-trace 3600; then
     hip8_stop
     say "ares-hip8: a turn failed; the profiler still gets torn down"
