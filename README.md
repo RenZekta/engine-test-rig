@@ -23,7 +23,8 @@ AGENT-BENCHMARK-GUIDE.md  the doctrine this rig automates
 When the agent driving the measurement *rides* on the serving engine (the endpoint answering the
 agent is the template being stopped), any turn that survives the swap dies mid-tool-call and takes
 its children with it. So: **the agent does not ride the swap - the rig rides it, detached; the
-agent ends its turn and a scheduled task wakes it when the machine is restored.** All of this
+agent ends its turn and a scheduled task - or, behind a queueing reverse proxy, the rig job's own
+completion notice - wakes it when the machine is restored.** All of this
 lives here so the doctrine is code, not folklore. The long version of every rule is
 `AGENT-BENCHMARK-GUIDE.md`.
 
@@ -54,16 +55,39 @@ start the template by hand if it says otherwise.
 
 ## The agent protocol (when your brain runs on the serving engine)
 
-1. `./rig.sh launch ...` - it arms a 15-second fuse and returns.
-2. **End your turn immediately.** Arm a polling pickup: a scheduled task on `FREQ=MINUTELY`
-   (COUNT-capped to the worst case) delivered to this session. While the serving engine is
-   down these occurrences queue instead of firing, and the first one after the restore wakes
-   you, so no estimate is needed. Its prompt must be self-contained: which run dir, what
-   DONE/FAILED mean, verify the engine is up and report; if still measuring, say one line
-   and sleep; on completion, collect the run dir and delete the poller task.
+The agent ends its turn; something must deliver the next one once the engine is back.
+
+**The polling pickup - universal, the reference path.** Works wherever the engine is
+restarted by the rig, including setups where a stopped engine hard-fails requests rather
+than holding them:
+
+1. **Arm the pickup before starting the run** - the window between start and arming is
+   exactly where the wakeup gets lost. A scheduled task on `FREQ=MINUTELY` (COUNT-capped to
+   the worst case) delivered to this session. While the serving engine is down these
+   occurrences queue instead of firing, and the first one after the restore wakes you, so
+   no estimate is needed. Its prompt must be self-contained: which run dir, what DONE/FAILED
+   mean, verify the engine is up and report; if still measuring, say one line and end the
+   turn; on completion, collect the run dir and delete the poller task.
+2. `./rig.sh launch ...` - it arms a 15-second fuse and returns. **End your turn now.**
 3. On pickup: read `STATUS` + `tail`; on `DONE`, collect the run dir; if the fuse left the
    engine down (`FAILED_SERVE_RESTORE`), bring it up yourself and say so loudly.
    **Never end a turn with the serving engine down.**
+
+**The job wakeup - only when the serving engine sits behind a reverse proxy that queues
+requests while it is down** (see `serve_hold`/`serve_release` in `serve/strata.sh`). The
+proxy answers the port the whole time, and a `rig.sh run` finishes only after the trap has
+restored the engine and released the queue, so a harness background job of `rig.sh run`
+exits after the machine is already back: its completion notification is answered by the
+revived engine and wakes the session with nothing scheduled.
+
+1. Arm a one-shot safety pickup (fires after the worst-case run length; self-contained:
+   read STATUS, report, delete itself). Insurance, not the wakeup.
+2. Start `rig.sh run --serve ... --measure ...` as a background job and end your turn.
+3. On the job completion: the pickup duties are the same step 3 above; delete the safety task.
+
+If the safety pickup reports that the job had already finished when it fired, the job
+wakeup did not deliver on that machine - say which path woke the agent, and fall back to
+the polling pickup there.
 
 ## Contracts
 
