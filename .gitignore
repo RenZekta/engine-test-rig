@@ -1,5 +1,6 @@
 runs/
 config.sh
 launch.out
+hold.out
 __pycache__/
 *.pyc
