@@ -147,3 +147,26 @@ json.dump(m, open('$RUN_DIR/$p.t3.messages.json','w'))"
   ask "$p.t3" "$RUN_DIR/$p.t3.messages.json" "$tmo" || rc=1
   return $rc
 }
+
+# avail_note: a line of the run log costs nothing and distinguishes an engine that slows down
+# from one that runs out of memory outright.
+avail_note(){ awk '/MemAvailable/{printf "%.1f", $2/1048576}' /proc/meminfo; }
+
+# empty_answers <prefix>: an http 200 with neither content nor reasoning means the generation
+# produced nothing; the maintainer's protocol calls that a wrong answer, so every serving
+# plugin treats it as a stop too.
+empty_answers(){
+  local p="$1"
+  python3 - "$p.t1" "$p.t2" "$p.t3" <<'EOF'
+import json, sys
+rc = 0
+for tag in sys.argv[1:]:
+    try:
+        m = json.load(open(f"{tag}.answer.json"))["choices"][0]["message"]
+        if not ((m.get("content") or "") + (m.get("reasoning_content") or "")).strip():
+            print(f"{tag}: empty answer"); rc = 1
+    except Exception as e:
+        print(f"{tag}: unreadable answer ({e})"); rc = 1
+sys.exit(rc)
+EOF
+}

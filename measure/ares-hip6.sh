@@ -36,26 +36,6 @@ measure_prepare(){
   hip_prepare_long_prompt || return 1
 }
 
-avail_note(){ awk '/MemAvailable/{printf "%.1f", $2/1048576}' /proc/meminfo; }
-
-# empty_answers <prefix>: an http 200 with neither content nor reasoning means the generation
-# produced nothing; the protocol calls that a wrong answer, so treat it as a stop too.
-empty_answers(){
-  local p="$1"
-  python3 - "$p.t1" "$p.t2" "$p.t3" <<'EOF'
-import json, sys
-rc = 0
-for tag in sys.argv[1:]:
-    try:
-        m = json.load(open(f"{tag}.answer.json"))["choices"][0]["message"]
-        if not ((m.get("content") or "") + (m.get("reasoning_content") or "")).strip():
-            print(f"{tag}: empty answer"); rc = 1
-    except Exception as e:
-        print(f"{tag}: unreadable answer ({e})"); rc = 1
-sys.exit(rc)
-EOF
-}
-
 # ladder_pair <tag> [extra ares flags...]: HIP6_PAIR_PASSES fresh servers of one config,
 # three requests each, stop nonzero at the first failure (the caller ends the run).
 ladder_pair(){
