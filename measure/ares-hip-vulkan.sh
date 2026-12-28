@@ -41,9 +41,11 @@ measure_run(){
   # hip-vulkan.sh's own readiness curl names 127.0.0.1 without --noproxy; a leftover
   # all_proxy would make every probe go out and back and the loop spin forever
   unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY
-  cd "$ARES_HIP_REPO" || return 1
-  HIP_SUMMARY=hip-vulkan-summary.txt
+  # absolute before the cd: a relative summary would land in the checkout, which is not
+  # this plugin's to write into
+  HIP_SUMMARY=$RUN_DIR/hip-vulkan-summary.txt
   : > "$HIP_SUMMARY"
+  cd "$ARES_HIP_REPO" || return 1
 
   say "ares-hip-vulkan: 35b leg (ROCm0 Vulkan0 Vulkan0 ROCm0)"
   bash hip-vulkan.sh "$RUN_DIR/35b" --model "$QWEN4_35B" --context 131072 --ram 20G --drafters mtp \
